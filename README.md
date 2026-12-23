@@ -1,10 +1,115 @@
-# WeChat History HTML Pipeline
+# WeChat History HTML Pipeline (`wechat-ingest`)
 
-Updated: 2026-05-26
+English · [简体中文](README.zh-CN.md)
 
-This repository is the current `wechathtmldownload` / `wechat-ingest` working repo at `C:\code\githubstar\wechathtmldownload`.
+A local, self-use pipeline that collects WeChat public-account history URLs, captures article and archive bundles, converts them into Markdown and LLM-ready artifacts, and runs the downstream extraction behind a personal China underground/electronic-music atlas and its weekly mini-program.
 
-It is a self-use pipeline for collecting WeChat history URLs, capturing article/archive bundles, retaining local assets, converting article HTML/archive bundles into Markdown and LLM-ready artifacts, running downstream LLM stages, and operating the PC UI / Electron workbench around those artifacts.
+> [!IMPORTANT]
+> **Self-use working pipeline, not a packaged product.** This is a `private` npm package (`wechat-ingest` 0.1.0) on a rescue/WIP branch. There is no release, tag, installer or npm package, and no `LICENSE` file in this checkout. Most documents under `docs/` are Chinese operator notes and historical handoffs, not a user manual.
+
+[Architecture](docs/03_ARCHITECTURE.md) · [Data pipeline](docs/08_DATA_PIPELINE.md) · [Project map](docs/01_PROJECT_MAP.md) · [Troubleshooting](docs/11_TROUBLESHOOTING.md) · [Security and privacy](docs/13_SECURITY_PRIVACY.md) · [Issues](https://github.com/huaidj/wechathtmldownload/issues)
+
+## Quick start
+
+**Requirements:** Node.js **20 or newer** (`engines.node` is `>=20`; `.node-version` pins `22.21.1`, `.nvmrc` says `22`, and CI covers Node 20 and 22). The Python Stage7 side targets Python 3.11. The Electron workbench and many scripts assume Windows and PowerShell.
+
+```powershell
+npm install
+npm run build
+npx tsx src/cli.ts
+```
+
+**Expected first observable success:** `npm run build` (`tsc -p tsconfig.json`) exits 0 and writes `dist/`; running the TypeScript CLI with no arguments prints its usage list (26 commands). This documentation pass ran only read-only checks — no install, build, test or pipeline job — so no clean-machine result is claimed.
+
+> [!NOTE]
+> `npm test` is declared as `tsx --test tests/**/*.test.ts`, but this checkout has no `tests/` directory. The test entry points that match the tree are under `services/weekly_activity_cloudrun/tests`, `apps/weekly_activity_miniprogram/tests` and `tools/stage7_rewrite/tests`; see **Verification** below.
+
+## What it does
+
+```mermaid
+flowchart LR
+    SRC["WeChat public-account URLs<br/>or saved HTML"] --> CAP["Capture and archive<br/>prefetch · archive · mptext<br/>local asset retention"]
+    CAP --> MD["Markdown<br/>OCR · MarkItDown<br/>cleaned / LLM input"]
+    MD --> LLM["LLM stages<br/>export · finalize · downstream extraction"]
+    LLM --> S7["Stage7 (Python)<br/>event / DJ / venue / city extraction<br/>gates · merge · validation"]
+    S7 --> RAW["Source / raw SQLite<br/>kept outside Git"]
+    RAW --> SERV["Serving SQLite<br/>read-only consumer copy"]
+    SERV --> API["CloudRun weekly API"]
+    API --> MINI["WeChat mini-program"]
+    S7 --> GRAPH["Atlas graph and vector layers<br/>Neo4j staging · Qdrant · social evidence"]
+    GRAPH --> WEB["Atlas web UI"]
+    CAP --> PCUI["Electron PCUI<br/>operator workbench"]
+    MD --> PCUI
+```
+
+*Simplified runtime flow based on the earlier README and `docs/03_ARCHITECTURE.md` / `docs/08_DATA_PIPELINE.md`. Databases, archives and external services live outside this checkout.*
+
+## Who it is for
+
+- **The operator of this data line.** It exists to collect article links the operator chooses, archive HTML and assets, produce Markdown and LLM inputs, extract structured events, DJs, venues, cities and dates, and publish weekly activity and atlas views.
+- **Developers reviewing or reusing pipeline internals** on a local machine.
+- **Not** a general-purpose WeChat downloader or an installable app. There is no end-user GUI; capture backends (mptext, Dajiala and similar), OCR, MarkItDown, LLM API keys, cloud services and databases are external and need their own setup.
+
+## Repository map
+
+| Area | Where | Notes |
+| --- | --- | --- |
+| TypeScript ingest core | `src/` | 84 tracked `.ts` files; CLI `src/cli.ts` (26 commands) and history-URL CLI `src/historyCli.ts` |
+| Electron PCUI | `desktop/` | entry `desktop/main.mjs`; 37 tracked files |
+| Stage7 Python pipeline | `tools/stage7_rewrite/` | extraction, merge and graph scripts; Python tests |
+| Weekly API | `services/weekly_activity_cloudrun/` | Node service for weekly activity data |
+| Weekly mini-program | `apps/weekly_activity_miniprogram/` | WeChat mini-program source and tests |
+| Docs and operating rules | `docs/`, `AGENTS.md` | mostly Chinese; design notes, SSOT and historical handoffs |
+| Synthetic samples | `data/samples/README.md`, `services/weekly_activity_cloudrun/data/samples/` | fake/anonymised event, venue, manifest and source samples |
+
+## Current status and limits
+
+- **Branch and recency.** The default branch is `wip/rescue-20260605-160743`, not `main`. The last commit is `35391d4` (2026-07-11); the last push was 2026-08-05 (UTC). There is no `main` branch. The CI workflow triggers on pushes to `main` and on pull requests, so it does not run for pushes to the default branch.
+- **No distribution.** There are no releases and no tags, and `package.json` is `private: true`. Install from source only.
+- **No license.** There is no `LICENSE`/`COPYING` file and no `license` field, and this homepage adds none; do not assume open-source rights. Third-party dependencies keep their own licenses.
+- **Self-use and local.** Config, API keys, archive roots, databases and outputs are not included. Production databases can contain real user identifiers (openid/unionid), and archived WeChat article content is platform copyright material — do not commit, publish or share it. See [docs/13_SECURITY_PRIVACY.md](docs/13_SECURITY_PRIVACY.md) and `EXTERNAL_ARTIFACTS_MANIFEST.md`.
+- **Historical documents are not current truth.** `docs/`, `reports/` and the preserved README body below describe older runs, statuses, local paths and internal hosts. Start with `docs/00_AI_README.md` for orientation, then verify against the code.
+- **Known drift in this snapshot (checked 2026-12-23).** `npm test` points at a missing `tests/` directory; the old counts table (for example 50 package scripts and 60 TypeScript tests) no longer matches the tree — `package.json` now has 238 scripts and there are no tracked `*.test.ts` files. Older docs also mention operator-local paths and an older clone URL; they are not needed for the quick start.
+- **Not verified here.** Installs, builds, tests, Electron, WeChat DevTools, CloudRun/CloudBase deploys, Neo4j/Qdrant and real captures were not run. The only tracked images are five older weekly mini-program screenshots under `docs/longrun-ui/weekly-miniapp/screenshots/`; they are not used on this page.
+
+## Verification (documented, not re-run)
+
+Commands come from `package.json`; this documentation pass did not execute them.
+
+```powershell
+npm run build            # tsc -p tsconfig.json
+npm run test:cloudrun    # node --test services/weekly_activity_cloudrun/tests/*.test.mjs
+npm run test:miniprogram # node --test apps/weekly_activity_miniprogram/tests/*.test.cjs
+```
+
+- CI (`.github/workflows/ci.yml`) runs `npm run bootstrap`, rebuilds `better-sqlite3`, installs `requirements-dev.txt`, then runs `test:cloudrun`, `test:miniprogram`, `validate:weekly-package` and `check:current-release` on Ubuntu and Windows with Node 20/22 and Python 3.11, for pushes to `main` and pull requests.
+- Python tests live under `tools/stage7_rewrite/tests/` (6 files) and `tools/stage7_rewrite/weekly_atlas_bridge/tests/` (3 files). `pytest` is not listed in `requirements-dev.txt`; check `docs/09_LOCAL_DEV_SOP.md` before running them.
+- Counts measured read-only on 2026-12-23 from this checkout: 238 npm scripts; 26 CLI commands in `src/cli.ts`; 84 `.ts` files under `src/`; 37 files under `desktop/`; 16 prompts; 4 profiles; 17 mini-program test files (15 `*.test.cjs`) and 14 CloudRun `*.test.mjs` files.
+
+## Common scenarios
+
+- **See the CLI surface.** Run `npx tsx src/cli.ts` with no arguments to print the usage list; `docs/CLI_REFERENCE.md` is the generated reference.
+- **Open the operator workbench.** `npm run start:gui` builds then launches Electron (`desktop/main.mjs`). It needs a working Electron/Windows setup and was not exercised here.
+- **Run the weekly API locally.** `npm run weekly-api:start`; `.env.example` uses `PORT=8787`. It expects local data and configuration — do not expose it publicly.
+- **Work on the weekly mini-program.** `npm run test:miniprogram` runs its Node tests; WeChat DevTools is required for the full UI flow.
+- **Change code or docs.** Keep secrets, `.env` files, data dumps and generated `dist/` out of commits; build with `npm run build` after TypeScript edits.
+
+## Clean-up and rollback
+
+Nothing is installed globally. Delete `node_modules/` and `dist/` to remove local dependencies and build output; remove any archive or artifact directories you created yourself. There is no installer, migration or upgrade path. To undo a documentation commit, revert it with Git.
+
+## Help and contributing
+
+- **Where to read more:** [docs/00_AI_README.md](docs/00_AI_README.md) (orientation), [docs/01_PROJECT_MAP.md](docs/01_PROJECT_MAP.md), [docs/03_ARCHITECTURE.md](docs/03_ARCHITECTURE.md), [docs/08_DATA_PIPELINE.md](docs/08_DATA_PIPELINE.md), [docs/11_TROUBLESHOOTING.md](docs/11_TROUBLESHOOTING.md), [docs/09_LOCAL_DEV_SOP.md](docs/09_LOCAL_DEV_SOP.md), [docs/CONFIGURATION.md](docs/CONFIGURATION.md), [docs/RUNBOOK.md](docs/RUNBOOK.md). Most are in Chinese.
+- **Get help:** open an issue at [huaidj/wechathtmldownload/issues](https://github.com/huaidj/wechathtmldownload/issues). Include the commit, Node/Python version, the exact command and the error text. Never post credentials, cookies, `.env` contents, raw archives, SQLite databases or personal data.
+- **Contributing:** there is no `CONTRIBUTING.md`. Issues and pull requests are welcome; because the default branch is a personal rescue branch, open an issue to agree on scope first. Keep source, generated artifacts and docs in separate changes.
+- **License and credits:** no license is declared in this repository (see above). Node, TypeScript and Python dependencies keep their own licenses. © 2026 坏DJ.
+
+---
+
+# Historical README body (preserved as-is)
+
+> **Archive, not current instructions.** The text below is the earlier README body, kept verbatim so the working record is not lost. It starts with the 2026-05-19 activity notes and includes the earlier reference sections and generated counts. Some commands, counts and statuses are out of date (for example, `npm test` now points at a missing `tests/` directory, and the script/test counts have changed); local paths, reports and hosts it mentions belong to earlier operator runs. See the sections above for current facts.
 
 2026-05-19 atlas-thread authority:
 
